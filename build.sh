@@ -11,6 +11,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macos13.0 Sources/main.swift -o b
 swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 Sources/main.swift -o build/MakeMagic-x86_64
 lipo -create build/MakeMagic-arm64 build/MakeMagic-x86_64 -output "$APP/Contents/MacOS/MakeMagic"
 rm build/MakeMagic-arm64 build/MakeMagic-x86_64
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -21,9 +22,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDisplayName</key><string>Make Magic</string>
   <key>CFBundleIdentifier</key><string>com.makemagic.app</string>
   <key>CFBundleExecutable</key><string>MakeMagic</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>

@@ -3,7 +3,8 @@
 // Layer 1 (hidutil UserKeyMapping, per non-Apple keyboard only):
 //   Win <-> Alt swap (so Win = Option, Alt = Command), F2 -> F12,
 //   F7..F12 -> media keys, F1/F3/F4/F5/F6 -> F13..F17 (private trigger keys).
-// Layer 2 (CGEvent tap): F13..F17 -> lock / Mission Control / Apps / Cmd+R / area screenshot.
+// Layer 2 (CGEvent tap): F13..F17 -> lock / Mission Control / Apps / Cmd+R / area screenshot,
+//   plus the Apple keyboard Eject key -> lock.
 
 import Cocoa
 import ServiceManagement
@@ -39,6 +40,13 @@ private let mappingJSON: String = {
     }
     return "{\"UserKeyMapping\":[\(items.joined(separator: ","))]}"
 }()
+// Apple (Magic) keyboards: only F5 / F6 are changed, to match the PC keyboard.
+private let appleMappingJSON: String = {
+    let items = [(kb(0x3E), kb(0x6B)), (kb(0x3F), kb(0x6C))].map {
+        "{\"HIDKeyboardModifierMappingSrc\":\($0.0),\"HIDKeyboardModifierMappingDst\":\($0.1)}"
+    }
+    return "{\"UserKeyMapping\":[\(items.joined(separator: ","))]}"
+}()
 private let clearJSON = "{\"UserKeyMapping\":[]}"
 
 enum Action { case lock, missionControl, apps, reload, screenshot }
@@ -58,6 +66,7 @@ struct Keyboard: Hashable {
     let vendor: Int
     let product: Int
     let name: String
+    let isApple: Bool
     var matching: String { "{\"VendorID\":\(vendor),\"ProductID\":\(product)}" }
 }
 
@@ -77,7 +86,7 @@ private func hidutil(_ args: [String]) -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
-/// External, non-Apple keyboards currently connected.
+/// External (non-built-in) keyboards currently connected, Apple and non-Apple.
 private func externalKeyboards() -> [Keyboard] {
     let out = hidutil(["list", "--matching", "keyboard"])
     var result: [Keyboard] = []
@@ -93,12 +102,14 @@ private func externalKeyboards() -> [Keyboard] {
               let product = Int(cols[1].replacingOccurrences(of: "0x", with: ""), radix: 16)
         else { continue }
         let builtIn = cols.last == "1"
-        if builtIn || vendor == 0 || appleVendors.contains(vendor) { continue }
+        if builtIn || vendor == 0 { continue }
+        let isApple = appleVendors.contains(vendor)
         let key = "\(vendor):\(product)"
         if seen.contains(key) { continue }
         seen.insert(key)
-        let name = cols.count > 10 ? cols[8..<(cols.count - 2)].joined(separator: " ") : "Keyboard"
-        result.append(Keyboard(vendor: vendor, product: product, name: name))
+        var name = cols.count > 10 ? cols[8..<(cols.count - 2)].joined(separator: " ") : "Keyboard"
+        if isApple && name == "Keyboard" { name = "Apple Keyboard" }
+        result.append(Keyboard(vendor: vendor, product: product, name: name, isApple: isApple))
     }
     return result
 }
@@ -145,12 +156,26 @@ private func perform(_ action: Action) {
 // MARK: - Event tap
 
 private var eventTap: CFMachPort?
+private let nxSysDefined: UInt32 = 14   // NSEvent.EventType.systemDefined
+private let nxKeyTypeEject = 14        // NX_KEYTYPE_EJECT
 
 private func tapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                          refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         if let t = eventTap { CGEvent.tapEnable(tap: t, enable: true) }
         return Unmanaged.passUnretained(event)
+    }
+    // Eject key (Apple keyboards) -> lock. Arrives as an NX_SYSDEFINED event (subtype 8, key 14).
+    if type.rawValue == nxSysDefined {
+        guard let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 else {
+            return Unmanaged.passUnretained(event)
+        }
+        let keyCode = (ns.data1 & 0xFFFF0000) >> 16
+        let keyDown = ((ns.data1 & 0xFF00) >> 8) == 0xA
+        let isRepeat = (ns.data1 & 0x1) == 1
+        guard keyCode == nxKeyTypeEject else { return Unmanaged.passUnretained(event) }
+        if keyDown && !isRepeat { DispatchQueue.main.async { perform(.lock) } }
+        return nil
     }
     let code = event.getIntegerValueField(.keyboardEventKeycode)
     guard let action = actionForKeyCode[code] else { return Unmanaged.passUnretained(event) }
@@ -207,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyMappings() {
         let kbs = externalKeyboards()
         for k in kbs {
-            hidutil(["property", "--matching", k.matching, "--set", mappingJSON])
+            hidutil(["property", "--matching", k.matching, "--set", k.isApple ? appleMappingJSON : mappingJSON])
         }
         mapped = kbs
         DispatchQueue.main.async { self.rebuildMenu() }
@@ -251,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startTap() {
         if let t = eventTap { CGEvent.tapEnable(tap: t, enable: true); return }
-        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << nxSysDefined)
         guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
                                           options: .defaultTap, eventsOfInterest: CGEventMask(mask),
                                           callback: tapCallback, userInfo: nil) else {
@@ -296,7 +321,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if mapped.isEmpty {
             menu.addItem(withTitle: "  None detected", action: nil, keyEquivalent: "")
         } else {
-            for k in mapped { menu.addItem(withTitle: "  " + k.name, action: nil, keyEquivalent: "") }
+            for k in mapped {
+                menu.addItem(withTitle: "  " + k.name + (k.isApple ? " (F5, F6, Eject)" : ""), action: nil, keyEquivalent: "")
+            }
         }
 
         if !AXIsProcessTrusted() {

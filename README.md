@@ -1,8 +1,8 @@
 # Make Magic
 
-A tiny (~260 KB) macOS menu-bar app that makes any regular PC keyboard behave like an Apple Magic Keyboard. It only remaps non-Apple keyboards and leaves Apple keyboards alone.
+A tiny macOS menu-bar app that makes any regular PC keyboard behave like an Apple Magic Keyboard. It also adds a few shortcuts to external Apple keyboards, and never touches a MacBook's built-in keyboard.
 
-## Key map
+## Key map: PC keyboards
 
 | Key | Becomes |
 |-----|---------|
@@ -21,6 +21,16 @@ A tiny (~260 KB) macOS menu-bar app that makes any regular PC keyboard behave li
 | F11 | Volume down |
 | F12 | Volume up |
 
+## Key map: external Apple keyboards (Magic Keyboard)
+
+| Key | Becomes |
+|-----|---------|
+| Eject | Lock screen |
+| F5  | Cmd + R |
+| F6  | Area screenshot (Cmd + Shift + 4) |
+
+All other Apple keyboard keys keep their normal behavior.
+
 ## Install
 
 1. Download `Make-Magic.zip` from [Releases](../../releases), unzip it and move **Make Magic.app** to `/Applications`.
@@ -32,8 +42,8 @@ Requires macOS 13 or later. Works on Apple Silicon and Intel.
 
 ## How it works
 
-- **Modifier swap, F2 → F12 and media keys:** macOS's built-in HID key remapping (`hidutil` `UserKeyMapping`), applied per device to non-Apple keyboards only. It's re-applied when a keyboard is connected or the Mac wakes, and removed when you turn the app off or quit.
-- **F1, F3–F6:** first remapped to F13–F17, then a small event tap turns those into the actions above.
+- **Modifier swap, F2 → F12 and media keys:** macOS's built-in HID key remapping (`hidutil` `UserKeyMapping`), applied per device to non-Apple keyboards only. On external Apple keyboards only F5 and F6 are remapped. It's re-applied when a keyboard is connected or the Mac wakes, and removed when you turn the app off or quit.
+- **F1, F3–F6:** first remapped to F13–F17, then a small event tap turns those into the actions above. The same event tap turns the Eject key into lock.
 
 Note: while the app is on, the plain F1–F12 keys aren't available on remapped keyboards.
 
